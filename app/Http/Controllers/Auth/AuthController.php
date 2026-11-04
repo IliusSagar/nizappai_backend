@@ -74,13 +74,10 @@ class AuthController extends Controller
                 'email' => $request->email,
                 'password' => Hash::make($request->password),
                 'role_id' => $ownerRole ? $ownerRole->id : null,
-                'status' => 'pending',
+                'status' => 'active', // Changed from 'pending' since email verification is removed
             ]);
 
-            // 3. Send Verification Email (configured to use Resend or SMTP from Phase 0)
-            $user->sendEmailVerificationNotification();
-
-            // 4. Create Admin Notification & broadcast event
+            // 3. Create Admin Notification & broadcast event
             try {
                 $userName = "{$user->first_name} {$user->last_name}";
                 $industry = $tenant->industry_category ?: 'Merchant';
@@ -104,7 +101,7 @@ class AuthController extends Controller
             DB::commit();
 
             return response()->json([
-                'message' => 'Registration successful. Verification email has been sent.',
+                'message' => 'Registration successful.',
                 'email' => $user->email,
             ], 201);
 
@@ -119,7 +116,7 @@ class AuthController extends Controller
     /**
      * Handle user login with Sanctum and rate limiting.
      */
-    public function login(Request $request): JsonResponse
+   public function login(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
             'email' => ['required', 'string', 'email'],
@@ -165,21 +162,13 @@ class AuthController extends Controller
             ], 403);
         }
 
-        if (is_null($user->email_verified_at)) {
-            return response()->json([
-                'message' => 'Please verify your email before logging in.',
-                'email' => $user->email,
-                'verified' => false,
-            ], 403);
-        }
-
         // 4. Authenticate User
         Auth::login($user, $request->boolean('remember'));
 
-        // Update last login timestamp
+        // Update last login timestamp and status
         $user->update([
             'last_login_at' => now(),
-            'status' => 'active', // Mark active on successful verified login
+            'status' => 'active', 
         ]);
 
         RateLimiter::clear($throttleKey);
@@ -211,7 +200,7 @@ class AuthController extends Controller
             'message' => 'Login successful.',
         ])->cookie('whatsomni_logged_in', '1', 120, '/', null, false, false);
     }
-
+    
     /**
      * Handle user logout and session invalidation.
      */
