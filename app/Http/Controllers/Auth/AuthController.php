@@ -62,7 +62,7 @@ class AuthController extends Controller
                 'plan_id' => $initialPlan?->id,
                 'status' => $status,
                 'trial_ends_at' => $trialEndsAt,
-                'onboarding_step' => '1', // Start onboarding at step 1
+                'onboarding_step' => '1',
             ]);
 
             // 2. Create User linked to Tenant
@@ -74,7 +74,8 @@ class AuthController extends Controller
                 'email' => $request->email,
                 'password' => Hash::make($request->password),
                 'role_id' => $ownerRole ? $ownerRole->id : null,
-                'status' => 'active', // Changed from 'pending' since email verification is removed
+                'status' => 'active',
+                'email_verified_at' => now(), // Mark verified so no middleware blocks them
             ]);
 
             // 3. Create Admin Notification & broadcast event
@@ -100,9 +101,23 @@ class AuthController extends Controller
 
             DB::commit();
 
+            // Automatically log in user and create token
+            Auth::login($user);
+            $user->load(['tenant', 'role']);
+            $token = $user->createToken('tenant_user')->plainTextToken;
+
             return response()->json([
                 'message' => 'Registration successful.',
-                'email' => $user->email,
+                'token' => $token,
+                'user' => [
+                    'id' => $user->id,
+                    'first_name' => $user->first_name,
+                    'last_name' => $user->last_name,
+                    'email' => $user->email,
+                    'tenant_id' => $user->tenant_id,
+                    'tenant' => $user->tenant,
+                    'role' => $user->role,
+                ],
             ], 201);
 
         } catch (\Exception $e) {
