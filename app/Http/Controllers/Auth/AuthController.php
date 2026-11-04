@@ -62,7 +62,7 @@ class AuthController extends Controller
                 'plan_id' => $initialPlan?->id,
                 'status' => $status,
                 'trial_ends_at' => $trialEndsAt,
-                'onboarding_step' => '1', // Start onboarding at step 1
+                'onboarding_step' => '1',
             ]);
 
             // 2. Create User linked to Tenant
@@ -74,13 +74,11 @@ class AuthController extends Controller
                 'email' => $request->email,
                 'password' => Hash::make($request->password),
                 'role_id' => $ownerRole ? $ownerRole->id : null,
-                'status' => 'pending',
+                'status' => 'active',
+                'email_verified_at' => now(), // Mark verified so no middleware blocks them
             ]);
 
-            // 3. Send Verification Email (configured to use Resend or SMTP from Phase 0)
-            $user->sendEmailVerificationNotification();
-
-            // 4. Create Admin Notification & broadcast event
+            // 3. Create Admin Notification & broadcast event
             try {
                 $userName = "{$user->first_name} {$user->last_name}";
                 $industry = $tenant->industry_category ?: 'Merchant';
@@ -103,9 +101,23 @@ class AuthController extends Controller
 
             DB::commit();
 
+            // Automatically log in user and create token
+            Auth::login($user);
+            $user->load(['tenant', 'role']);
+            $token = $user->createToken('tenant_user')->plainTextToken;
+
             return response()->json([
-                'message' => 'Registration successful. Verification email has been sent.',
-                'email' => $user->email,
+                'message' => 'Registration successful.',
+                'token' => $token,
+                'user' => [
+                    'id' => $user->id,
+                    'first_name' => $user->first_name,
+                    'last_name' => $user->last_name,
+                    'email' => $user->email,
+                    'tenant_id' => $user->tenant_id,
+                    'tenant' => $user->tenant,
+                    'role' => $user->role,
+                ],
             ], 201);
 
         } catch (\Exception $e) {
@@ -119,7 +131,7 @@ class AuthController extends Controller
     /**
      * Handle user login with Sanctum and rate limiting.
      */
-    public function login(Request $request): JsonResponse
+   public function login(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
             'email' => ['required', 'string', 'email'],
@@ -165,21 +177,13 @@ class AuthController extends Controller
             ], 403);
         }
 
-        if (is_null($user->email_verified_at)) {
-            return response()->json([
-                'message' => 'Please verify your email before logging in.',
-                'email' => $user->email,
-                'verified' => false,
-            ], 403);
-        }
-
         // 4. Authenticate User
         Auth::login($user, $request->boolean('remember'));
 
-        // Update last login timestamp
+        // Update last login timestamp and status
         $user->update([
             'last_login_at' => now(),
-            'status' => 'active', // Mark active on successful verified login
+            'status' => 'active', 
         ]);
 
         RateLimiter::clear($throttleKey);
@@ -211,7 +215,7 @@ class AuthController extends Controller
             'message' => 'Login successful.',
         ])->cookie('whatsomni_logged_in', '1', 120, '/', null, false, false);
     }
-
+    
     /**
      * Handle user logout and session invalidation.
      */
