@@ -1,0 +1,40 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class SupportTicketMessage extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'support_ticket_id',
+        'user_id',
+        'admin_id',
+        'message',
+        'attachment_url',
+        'is_admin_reply',
+    ];
+
+    protected $casts = [
+        'is_admin_reply' => 'boolean',
+    ];
+
+    public function supportTicket(): BelongsTo
+    {
+        return $this->belongsTo(SupportTicket::class);
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function admin(): BelongsTo
+    {
+        return $this->belongsTo(Admin::class);
+    }
+}
